@@ -1,0 +1,295 @@
+<!doctype html>
+<html lang="ru">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Центр занятости</title>
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Unbounded:wght@500;600&family=Manrope:wght@400;500;600;700&family=JetBrains+Mono:wght@500&display=swap">
+<style>
+/* Layout: in-game panel drawn at 1180x680 and scaled to the screen.
+   Header with the player's credentials, job board (filters + card grid) on the left, selected job on the right. */
+:root {
+  color-scheme: dark;
+  --ink: #0b1116;          /* backdrop */
+  --paper: #111a21;        /* panel */
+  --card: #162129;
+  --card-2: #1c2932;
+  --line: #24343f;
+  --fg: #e7eef2;
+  --muted: #8ea2ae;
+  --faint: #5b6f7b;
+  --mint: #4fd1a5;         /* accent: «вакансия открыта» */
+  --mint-ink: #06231a;
+  --mint-soft: rgba(79,209,165,.13);
+  --amber: #f2b84b;
+  --amber-soft: rgba(242,184,75,.13);
+  --red: #ef6461;
+  --red-soft: rgba(239,100,97,.13);
+  --font-display: "Unbounded", "Segoe UI", Tahoma, sans-serif;
+  --font-body: "Manrope", "Segoe UI", Tahoma, sans-serif;
+  --font-mono: "JetBrains Mono", Consolas, monospace;
+}
+* { box-sizing: border-box; }
+[hidden] { display: none !important; }
+html, body { margin: 0; height: 100%; overflow: hidden; }
+body { background: rgba(5, 9, 12, .6); color: var(--fg); font: 14px/1.45 var(--font-body); user-select: none; }
+body.preview { background: radial-gradient(900px 500px at 70% 0%, #12303a 0%, #070b0e 70%); }
+button { font: inherit; color: inherit; cursor: pointer; }
+:focus-visible { outline: 2px solid var(--mint); outline-offset: 2px; }
+
+.demo { position: absolute; top: 10px; left: 50%; transform: translateX(-50%); display: flex; gap: 10px; align-items: center; color: var(--muted); font-size: 12px; z-index: 3; flex-wrap: wrap; justify-content: center; }
+.demo label { display: inline-flex; align-items: center; gap: 6px; background: var(--paper); border: 1px solid var(--line); padding: 5px 10px; border-radius: 999px; }
+.demo input[type=range] { width: 90px; accent-color: var(--mint); }
+
+.panel {
+  position: absolute; left: 50%; top: 50%; width: 1180px; height: 680px; transform-origin: 50% 50%;
+  background: var(--paper); border: 1px solid var(--line); border-radius: 18px; overflow: hidden;
+  box-shadow: 0 40px 100px rgba(0,0,0,.55);
+  display: grid; grid-template-rows: auto minmax(0, 1fr);
+}
+
+/* header */
+.top { display: grid; grid-template-columns: auto 1fr auto; gap: 22px; align-items: center; padding: 18px 22px; border-bottom: 1px solid var(--line); background: linear-gradient(180deg, #14212a, var(--paper)); }
+.brand { display: flex; align-items: center; gap: 12px; }
+.seal { width: 44px; height: 44px; border-radius: 12px; background: var(--mint-soft); border: 1px solid rgba(79,209,165,.35); display: grid; place-items: center; color: var(--mint); }
+.seal svg { width: 24px; height: 24px; }
+.brand h1 { margin: 0; font: 600 18px/1.1 var(--font-display); letter-spacing: .01em; }
+.brand p { margin: 3px 0 0; color: var(--muted); font-size: 12px; }
+.creds { display: flex; gap: 8px; justify-content: center; flex-wrap: wrap; }
+.cred { display: flex; flex-direction: column; gap: 2px; padding: 7px 12px; background: var(--card); border: 1px solid var(--line); border-radius: 10px; min-width: 110px; }
+.cred .k { color: var(--faint); font-size: 11px; text-transform: uppercase; letter-spacing: .06em; }
+.cred .v { font-weight: 700; }
+.cred .v.ok { color: var(--mint); } .cred .v.no { color: var(--red); }
+.x { border: 1px solid var(--line); background: var(--card); border-radius: 10px; width: 36px; height: 36px; display: grid; place-items: center; color: var(--muted); }
+.x:hover { color: var(--fg); border-color: var(--red); }
+
+/* body */
+.body { display: grid; grid-template-columns: minmax(0, 1fr) 360px; min-height: 0; }
+.board { display: grid; grid-template-rows: auto minmax(0,1fr); min-height: 0; border-right: 1px solid var(--line); }
+.filters { display: flex; gap: 6px; padding: 14px 22px 10px; flex-wrap: wrap; }
+.chip { border: 1px solid var(--line); background: var(--card); border-radius: 999px; padding: 6px 13px; color: var(--muted); font-weight: 600; font-size: 13px; }
+.chip[aria-pressed="true"] { background: var(--mint); color: var(--mint-ink); border-color: var(--mint); }
+.chip .n { opacity: .7; margin-left: 4px; font-family: var(--font-mono); font-size: 11px; }
+.grid { padding: 6px 22px 22px; overflow: auto; display: grid; grid-template-columns: repeat(3, minmax(0,1fr)); gap: 10px; align-content: start; }
+.grid::-webkit-scrollbar, .detail::-webkit-scrollbar { width: 8px; }
+.grid::-webkit-scrollbar-thumb, .detail::-webkit-scrollbar-thumb { background: var(--line); border-radius: 4px; }
+
+.job {
+  text-align: left; background: var(--card); border: 1px solid var(--line); border-radius: 14px; padding: 14px;
+  display: grid; grid-template-columns: 42px 1fr; gap: 4px 12px; align-items: start; position: relative;
+  transition: border-color .12s, transform .12s;
+}
+.job:hover { border-color: #33505f; transform: translateY(-1px); }
+.job[aria-pressed="true"] { border-color: var(--mint); background: linear-gradient(180deg, rgba(79,209,165,.08), var(--card)); }
+.job .ic { grid-row: span 2; width: 42px; height: 42px; border-radius: 11px; background: var(--card-2); display: grid; place-items: center; color: var(--mint); }
+.job .ic svg { width: 22px; height: 22px; }
+.job.locked .ic { color: var(--faint); }
+.job .t { font-weight: 700; font-size: 14.5px; line-height: 1.25; }
+.job .meta { display: flex; gap: 6px; flex-wrap: wrap; margin-top: 2px; }
+.tag { font: 600 11px/1 var(--font-body); padding: 4px 7px; border-radius: 6px; background: var(--card-2); color: var(--muted); }
+.tag.ok { background: var(--mint-soft); color: var(--mint); }
+.tag.no { background: var(--red-soft); color: var(--red); }
+.job .cur { position: absolute; top: 10px; right: 10px; font: 600 10px/1 var(--font-body); letter-spacing: .06em; text-transform: uppercase; color: var(--amber); background: var(--amber-soft); padding: 4px 6px; border-radius: 5px; }
+
+/* detail */
+.detail { padding: 20px 22px; overflow: auto; display: grid; align-content: start; gap: 16px; }
+.dh { display: grid; grid-template-columns: 56px 1fr; gap: 14px; align-items: center; }
+.dh .ic { width: 56px; height: 56px; border-radius: 14px; background: var(--mint-soft); color: var(--mint); display: grid; place-items: center; }
+.dh .ic svg { width: 28px; height: 28px; }
+.dh h2 { margin: 0; font: 600 17px/1.2 var(--font-display); }
+.dh .cat { color: var(--muted); font-size: 12px; margin-top: 3px; }
+.desc { color: #c3d0d7; margin: 0; }
+.reqs h3, .how h3 { margin: 0 0 8px; font: 600 11px/1 var(--font-body); letter-spacing: .1em; text-transform: uppercase; color: var(--faint); }
+.req { display: flex; justify-content: space-between; align-items: center; padding: 9px 0; border-bottom: 1px dashed var(--line); }
+.req:last-child { border: 0; }
+.req .s { display: inline-flex; align-items: center; gap: 6px; font-weight: 700; }
+.req .s.ok { color: var(--mint); } .req .s.no { color: var(--red); }
+.req .s svg { width: 15px; height: 15px; }
+.how ol { margin: 0; padding-left: 18px; color: #c3d0d7; display: grid; gap: 4px; }
+.how code { font-family: var(--font-mono); font-size: 12px; color: var(--amber); }
+
+.cta { display: grid; gap: 8px; margin-top: 4px; }
+.btn { border: 0; border-radius: 11px; padding: 13px 16px; font-weight: 700; font-size: 15px; background: var(--mint); color: var(--mint-ink); }
+.btn:hover:not(:disabled) { filter: brightness(1.07); }
+.btn:disabled { background: var(--card-2); color: var(--faint); cursor: not-allowed; }
+.btn.quit { background: transparent; border: 1px solid var(--line); color: var(--muted); font-size: 13px; padding: 10px; }
+.btn.quit:hover { border-color: var(--red); color: var(--red); }
+.why { color: var(--red); font-size: 12px; text-align: center; }
+.confirm { background: var(--card); border: 1px solid var(--line); border-radius: 12px; padding: 12px; display: grid; gap: 10px; }
+.confirm .row { display: flex; gap: 8px; }
+.confirm .row .btn { flex: 1; padding: 10px; font-size: 14px; }
+.confirm .row .btn.ghost { background: var(--card-2); color: var(--fg); }
+
+.toast { position: absolute; left: 50%; bottom: 18px; transform: translate(-50%, 12px); background: var(--card-2); border: 1px solid var(--line); border-left: 3px solid var(--mint); padding: 10px 16px; border-radius: 10px; opacity: 0; transition: .2s; pointer-events: none; z-index: 4; }
+.toast.show { opacity: 1; transform: translate(-50%, 0); }
+.toast.bad { border-left-color: var(--red); }
+@media (prefers-reduced-motion: reduce) { * { transition: none !important; } }
+</style>
+</head>
+<body>
+<div class="demo" id="demo" hidden>
+  <span>Макет · данные условные</span>
+  <label>Уровень <input type="range" id="d-lvl" min="1" max="15" value="5"><b id="d-lvl-v">5</b></label>
+  <label><input type="checkbox" id="d-lic" checked> Права</label>
+  <label>Законопослушность <input type="range" id="d-zkp" min="0" max="100" value="30"><b id="d-zkp-v">30</b></label>
+</div>
+
+<div class="panel" id="panel">
+  <header class="top">
+    <div class="brand">
+      <div class="seal"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8"><rect x="3" y="7" width="18" height="13" rx="2"/><path d="M8 7V5a2 2 0 0 1 2-2h4a2 2 0 0 1 2 2v2M3 12h18M10 12v2h4v-2"/></svg></div>
+      <div><h1>Центр занятости</h1><p>Штат San Andreas · вакансии для жителей</p></div>
+    </div>
+    <div class="creds" id="creds"></div>
+    <button class="x" type="button" id="btn-close" title="Закрыть (Esc)" aria-label="Закрыть">
+      <svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="2.2"><path d="M6 6l12 12M18 6L6 18"/></svg>
+    </button>
+  </header>
+  <div class="body">
+    <section class="board">
+      <div class="filters" id="filters" role="group" aria-label="Категории"></div>
+      <div class="grid" id="grid"></div>
+    </section>
+    <aside class="detail" id="detail" aria-live="polite"></aside>
+  </div>
+  <div class="toast" id="toast" role="status"></div>
+</div>
+
+<script>
+(() => {
+  const $ = s => document.querySelector(s), $$ = s => [...document.querySelectorAll(s)];
+  const esc = s => String(s).replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
+  const send = m => { try { window.cef ? window.cef.SendMessage(m, 2) : demoServer(m); } catch (e) {} };
+
+  const I = {
+    wrench: '<path d="M14.7 6.3a4 4 0 0 0-5.4 5.4L3 18l3 3 6.3-6.3a4 4 0 0 0 5.4-5.4l-2.5 2.5-2.4-.6-.6-2.4z"/>',
+    taxi: '<path d="M5 11l1.5-4.5A2 2 0 0 1 8.4 5h7.2a2 2 0 0 1 1.9 1.5L19 11M3 11h18v6H3zM6 17v2M18 17v2M7 14h.01M17 14h.01M10 3h4"/>',
+    chip: '<circle cx="12" cy="12" r="8"/><circle cx="12" cy="12" r="3"/><path d="M12 4v3M12 17v3M4 12h3M17 12h3"/>',
+    doc: '<path d="M7 3h7l5 5v13H7zM14 3v5h5M10 13h6M10 17h6"/>',
+    shield: '<path d="M12 3l7 3v6c0 4-3 7.5-7 9-4-1.5-7-5-7-9V6z"/><path d="M9 12l2 2 4-4"/>',
+    truck: '<path d="M3 6h11v10H3zM14 10h4l3 3v3h-7M7 19a2 2 0 1 0 0-4 2 2 0 0 0 0 4zM17 19a2 2 0 1 0 0-4 2 2 0 0 0 0 4z"/>',
+    scrap: '<path d="M4 20l4-9 4 4 3-7 5 12zM9 6l2-2"/>',
+    bin: '<path d="M4 7h16M9 7V4h6v3M6 7l1 13h10l1-13M10 11v6M14 11v6"/>',
+    bus: '<rect x="4" y="3" width="16" height="15" rx="3"/><path d="M4 11h16M7 21v-3M17 21v-3M8 15h.01M16 15h.01"/>',
+    box: '<path d="M3 8l9-5 9 5v8l-9 5-9-5zM3 8l9 5 9-5M12 13v8"/>',
+    scale: '<path d="M12 3v18M6 21h12M5 7h14M5 7l-3 6a3 3 0 0 0 6 0zM19 7l-3 6a3 3 0 0 0 6 0z"/>',
+    train: '<rect x="5" y="3" width="14" height="13" rx="3"/><path d="M5 10h14M8 19l-2 2M16 19l2 2M9 13h.01M15 13h.01"/>',
+    ok: '<path d="M5 12l4 4 10-10"/>', no: '<path d="M6 6l12 12M18 6L6 18"/>'
+  };
+  const svg = (k, w = 1.8) => `<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="${w}" stroke-linecap="round" stroke-linejoin="round">${I[k]}</svg>`;
+
+  // id = номер пункта, как в серверном списке; требования — как проверяет сервер
+  const JOBS = [
+    { id: 0,  name: 'Механик',              cat: 'Город',     ic: 'wrench', lvl: 3, lic: 0, zkp: 0,  desc: 'Ремонтирует и заправляет транспорт игроков прямо на дороге. Работа по вызовам.', how: ['Возьмите эвакуатор или техничку на базе механиков', 'Принимайте вызовы игроков', 'Предлагайте ремонт и заправку'] },
+    { id: 1,  name: 'Таксист',              cat: 'Транспорт', ic: 'taxi',   lvl: 2, lic: 1, zkp: 0,  desc: 'Возит игроков по городу. Доход — от каждого пассажира и тарифа, который вы назначите.', how: ['Возьмите такси на стоянке таксопарка', 'Назначьте тариф', 'Принимайте вызовы'] },
+    { id: 2,  name: 'Крупье',               cat: 'Город',     ic: 'chip',   lvl: 5, lic: 0, zkp: 0,  desc: 'Ведёт игры за столами казино. Зарплата начисляется за проведённые партии.', how: ['Приходите в казино', 'Переоденьтесь в служебном помещении', 'Займите свободный стол'] },
+    { id: 3,  name: 'Работник налоговой',   cat: 'Госслужба', ic: 'doc',    lvl: 7, lic: 0, zkp: 25, desc: 'Проверяет и собирает налоги с имущества жителей штата.', how: ['Приходите в налоговую службу', 'Получите список должников', 'Объезжайте адреса'] },
+    { id: 4,  name: 'Инкассатор',           cat: 'Транспорт', ic: 'shield', lvl: 6, lic: 1, zkp: 25, desc: 'Перевозит деньги между банкоматами и банком на бронированном фургоне.', how: ['Возьмите инкассаторский фургон у банка', 'Объезжайте банкоматы по маршруту', 'Сдайте выручку в банк'] },
+    { id: 5,  name: 'Дальнобойщик',         cat: 'Транспорт', ic: 'truck',  lvl: 5, lic: 1, zkp: 0,  desc: 'Возит грузы и продукты по бизнесам всего штата. Чем дальше рейс, тем выше оплата.', how: ['Арендуйте фуру на базе', 'Выберите заказ', 'Доставьте груз до бизнеса'] },
+    { id: 6,  name: 'Металлоломщик',        cat: 'Транспорт', ic: 'scrap',  lvl: 4, lic: 1, zkp: 0,  desc: 'Собирает металлолом по городу и сдаёт его на завод.', how: ['Возьмите грузовик на свалке', 'Соберите металлолом по меткам', 'Сдайте его на заводе'] },
+    { id: 7,  name: 'Мусорщик',             cat: 'Транспорт', ic: 'bin',    lvl: 3, lic: 1, zkp: 0,  desc: 'Вывозит мусор из контейнеров по районам города.', how: ['Возьмите мусоровоз', 'Объезжайте контейнеры по меткам', 'Разгрузитесь на свалке'] },
+    { id: 8,  name: 'Водитель автобуса',    cat: 'Транспорт', ic: 'bus',    lvl: 2, lic: 1, zkp: 0,  desc: 'Ездит по городскому маршруту и собирает пассажиров на остановках.', how: ['Возьмите автобус в автопарке', 'Выберите маршрут', 'Проезжайте все остановки'] },
+    { id: 9,  name: 'Развозчик продуктов',  cat: 'Транспорт', ic: 'box',    lvl: 4, lic: 1, zkp: 0,  desc: 'Доставляет продукты в магазины и закусочные.', how: ['Загрузите фургон на складе', 'Развезите заказы', 'Получите оплату за каждую точку'] },
+    { id: 10, name: 'Адвокат',              cat: 'Госслужба', ic: 'scale',  lvl: 7, lic: 0, zkp: 25, desc: 'Помогает заключённым выйти раньше срока: команда /free рядом с заключённым.', how: ['Приходите в тюрьму', 'Найдите заключённого', 'Предложите сокращение срока: /free'] },
+    { id: 14, name: 'Машинист электропоезда', cat: 'Транспорт', ic: 'train', lvl: 7, lic: 0, zkp: 0, desc: 'Перевозит пассажиров на поезде между городами. Нельзя превышать 120 км/ч и сближаться с другими поездами.', how: ['Переоденьтесь в депо (/gps → По работе)', 'Займите очередь на маршрут', 'Подтвердите готовность и отправляйтесь'] }
+  ];
+  const CATS = ['Все', 'Транспорт', 'Город', 'Госслужба'];
+
+  let P = { level: 5, lic: 1, zkp: 30, job: -1 }, cat = 'Все', sel = 5, confirmFor = null;
+
+  const reqs = j => [
+    { k: `Уровень ${j.lvl}+`, ok: P.level >= j.lvl, v: `у вас ${P.level}` },
+    ...(j.lic ? [{ k: 'Водительские права', ok: !!P.lic, v: P.lic ? 'есть' : 'нет' }] : []),
+    ...(j.zkp ? [{ k: `Законопослушность ${j.zkp}+`, ok: P.zkp >= j.zkp, v: `у вас ${P.zkp}` }] : [])
+  ];
+  const canTake = j => reqs(j).every(r => r.ok);
+  const curJob = () => JOBS.find(j => j.id === P.job);
+
+  function renderCreds() {
+    const cj = curJob();
+    $('#creds').innerHTML = [
+      ['Уровень', P.level, ''],
+      ['Права', P.lic ? 'есть' : 'нет', P.lic ? 'ok' : 'no'],
+      ['Законопослушность', P.zkp, ''],
+      ['Текущая работа', cj ? cj.name : (P.job > 0 ? 'другая' : 'нет'), cj || P.job > 0 ? 'ok' : '']
+    ].map(([k, v, c]) => `<div class="cred"><span class="k">${k}</span><span class="v ${c}">${esc(v)}</span></div>`).join('');
+  }
+  function renderFilters() {
+    $('#filters').innerHTML = CATS.map(c => {
+      const n = c === 'Все' ? JOBS.length : JOBS.filter(j => j.cat === c).length;
+      return `<button class="chip" type="button" data-cat="${c}" aria-pressed="${c === cat}">${c}<span class="n">${n}</span></button>`;
+    }).join('');
+  }
+  function renderGrid() {
+    const list = JOBS.filter(j => cat === 'Все' || j.cat === cat).sort((a, b) => canTake(b) - canTake(a) || a.lvl - b.lvl);
+    $('#grid').innerHTML = list.map(j => {
+      const ok = canTake(j);
+      return `<button class="job ${ok ? '' : 'locked'}" type="button" data-id="${j.id}" aria-pressed="${j.id === sel}">
+        ${j.id === P.job ? '<span class="cur">ваша</span>' : ''}
+        <span class="ic">${svg(j.ic)}</span>
+        <span class="t">${esc(j.name)}</span>
+        <span class="meta">
+          <span class="tag ${P.level >= j.lvl ? 'ok' : 'no'}">${j.lvl} ур.</span>
+          ${j.lic ? `<span class="tag ${P.lic ? 'ok' : 'no'}">права</span>` : ''}
+          ${j.zkp ? `<span class="tag ${P.zkp >= j.zkp ? 'ok' : 'no'}">ЗКП ${j.zkp}</span>` : ''}
+        </span>
+      </button>`;
+    }).join('');
+  }
+  function renderDetail() {
+    const j = JOBS.find(x => x.id === sel) || JOBS[0];
+    const R = reqs(j), ok = R.every(r => r.ok), mine = j.id === P.job, busy = P.job > 0 && !mine;
+    let cta;
+    if (mine) cta = `<button class="btn" type="button" disabled>Вы уже работаете здесь</button>`;
+    else if (confirmFor === j.id) cta = `<div class="confirm"><div>Устроиться на работу <b>${esc(j.name)}</b>?</div>
+        <div class="row"><button class="btn ghost" type="button" data-c="no">Отмена</button><button class="btn" type="button" data-c="yes">Да, устроиться</button></div></div>`;
+    else cta = `<button class="btn" type="button" id="take" ${ok && !busy ? '' : 'disabled'}>Устроиться на работу</button>
+        ${busy ? '<div class="why">Сначала уволитесь с текущей работы</div>' : !ok ? `<div class="why">Не выполнено: ${R.filter(r => !r.ok).map(r => r.k.toLowerCase()).join(', ')}</div>` : ''}`;
+    $('#detail').innerHTML = `
+      <div class="dh"><span class="ic">${svg(j.ic)}</span><div><h2>${esc(j.name)}</h2><div class="cat">${j.cat}</div></div></div>
+      <p class="desc">${esc(j.desc)}</p>
+      <div class="reqs"><h3>Требования</h3>${R.map(r => `<div class="req"><span>${r.k}</span><span class="s ${r.ok ? 'ok' : 'no'}">${svg(r.ok ? 'ok' : 'no', 2.4)}${esc(r.v)}</span></div>`).join('')}</div>
+      <div class="how"><h3>Как начать</h3><ol>${j.how.map(s => `<li>${esc(s).replace(/(\/\w+)/g, '<code>$1</code>')}</li>`).join('')}</ol></div>
+      <div class="cta">${cta}${P.job > 0 ? '<button class="btn quit" type="button" id="quit">Уволиться с текущей работы</button>' : ''}</div>`;
+  }
+  const render = () => { renderCreds(); renderFilters(); renderGrid(); renderDetail(); };
+
+  $('#filters').addEventListener('click', e => { const b = e.target.closest('[data-cat]'); if (!b) return; cat = b.dataset.cat; renderFilters(); renderGrid(); });
+  $('#grid').addEventListener('click', e => { const b = e.target.closest('[data-id]'); if (!b) return; sel = +b.dataset.id; confirmFor = null; renderGrid(); renderDetail(); });
+  $('#detail').addEventListener('click', e => {
+    if (e.target.closest('#take')) { confirmFor = sel; return renderDetail(); }
+    const c = e.target.closest('[data-c]');
+    if (c) { if (c.dataset.c === 'yes') send(`job.take|${sel}`); confirmFor = null; return renderDetail(); }
+    if (e.target.closest('#quit')) send('job.quit');
+  });
+  const close = () => send('job.close');
+  $('#btn-close').addEventListener('click', close);
+  addEventListener('keydown', e => { if (e.key === 'Escape') close(); });
+
+  let tt;
+  function toast(m, ok = 1) { const t = $('#toast'); t.textContent = m; t.classList.toggle('bad', !ok); t.classList.add('show'); clearTimeout(tt); tt = setTimeout(() => t.classList.remove('show'), 2800); }
+
+  function fit() { const s = Math.min(1, (innerWidth - 32) / 1180, (innerHeight - 32) / 680); $('#panel').style.transform = `translate(-50%, -50%) scale(${s})`; }
+  addEventListener('resize', fit); fit();
+
+  // API для сервера: jobs.load({level, lic, zkp, job}), jobs.toast(text, ok)
+  window.jobs = { load(d) { P = { ...P, ...d }; if (P.job >= 0 && JOBS.some(j => j.id === P.job)) sel = P.job; render(); }, toast };
+
+  // --- предпросмотр вне игры ---
+  function demoServer(m) {
+    const [a, id] = m.split('|');
+    if (a === 'job.take') { const j = JOBS.find(x => x.id === +id); P.job = j.id; render(); toast(`Вы приняты на работу: ${j.name}`); }
+    else if (a === 'job.quit') { P.job = -1; render(); toast('Вы уволились с работы'); }
+    else toast('Закрыть окно');
+  }
+  if (window.cef) { send('job.ready'); }
+  else {
+    document.body.classList.add('preview'); $('#demo').hidden = false;
+    const sync = () => { P.level = +$('#d-lvl').value; P.zkp = +$('#d-zkp').value; P.lic = $('#d-lic').checked ? 1 : 0; $('#d-lvl-v').textContent = P.level; $('#d-zkp-v').textContent = P.zkp; render(); };
+    ['#d-lvl', '#d-zkp', '#d-lic'].forEach(s => $(s).addEventListener('input', sync));
+    sync();
+  }
+})();
+</script>
+</body>
+</html>
